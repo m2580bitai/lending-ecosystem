@@ -1,1 +1,1 @@
-import start from '../app/crm.js'; start();
+import start from '../app/crm.js'; document.getElementById('root').replaceChildren(); start();

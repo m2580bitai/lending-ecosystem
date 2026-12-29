@@ -14,6 +14,8 @@ Each module is its own product with its own page and its own database schema. Mo
 | Admin | `/admin/` | Users and roles, module switches, handoffs, audit trail, demo requests, workspaces |
 | Borrower form | `/apply/` | Three-step loan application that creates a CRM lead |
 
+Each module address opens a page describing that module, then its own sign-in. On the public site the demo login for every module is ID `1234`, password `1234`. It only opens made-up sample data in the visitor's browser. The live server never accepts it; people there sign in with their own email and password.
+
 ## Two ways to run it
 
 **Website and sandbox (static files).** The whole suite runs in the visitor's browser on sample data. Nothing is shared between visitors.

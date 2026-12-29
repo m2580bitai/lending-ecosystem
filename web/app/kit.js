@@ -1,6 +1,7 @@
 // Shared interface pieces: page shell, tables, forms, dialogs, charts.
 import { html, render, useState, useEffect, useMemo, useRef } from '../vendor/preact-htm.js';
-import { call, href, route, local, LIVE, SINGLE, auth, resetSandbox, saveFile, progress } from './client.js';
+import { call, href, route, local, LIVE, SINGLE, auth, resetSandbox, saveFile, progress, setApp, setUser, signedIn, signOut } from './client.js';
+import { ModuleSite, SignIn } from './module-site.js';
 import { inr, inrShort, fmtDate, fmtMonth, toCsv, parseCsv } from '../core/util.js';
 export { html, render, useState, useEffect, useMemo, useRef, call, href, route, local, LIVE, saveFile, inr, inrShort, fmtDate, fmtMonth };
 
@@ -115,18 +116,26 @@ export function Line({ title, note, rows, series, fmt = inrShort, label = r => f
 }
 
 // ---- page shell ----
-export function mount(app, nav, views) { const el = document.getElementById('root'); render(html`<${Shell} key=${app} ...${{ app, nav, views }} />`, el); }
+export function mount(app, nav, views) { const el = document.getElementById('root'); setApp(app); render(html`<${Gate} key=${app} ...${{ app, nav, views }} />`, el); }
+/** Chooses what a module address shows: its public page, its sign-in, or the module itself. */
+function Gate({ app, nav, views }) {
+  const [r, setR] = useState(route()), [, again] = useState(0); useEffect(() => { const f = () => { const n = route(); if (!SINGLE || n.app === app) setR(n); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [app]);
+  if (!r.view && app !== 'admin') return html`<${ModuleSite} app=${app} />`;
+  if (!signedIn(app)) return html`<${SignIn} app=${app} onDone=${() => { if (r.view === 'login' || !r.view) location.hash = href(app, 'home').split('#')[1]; again(n => n + 1); }} />`;
+  if (r.view === 'login') { location.replace(href(app, 'home')); return null; }
+  return html`<${Shell} ...${{ app, nav, views }} />`;
+}
 function Shell({ app, nav, views }) {
   const b = useBus(), [r, setR] = useState(route()), me = useQuery('platform.me'), [name, sub] = MODS[app];
   useEffect(() => { const f = () => { const n = route(); if (!SINGLE || n.app === app) { setR(n); scrollTo(0, 0); if (bus.dialog) close(); } }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [app]);
   useEffect(() => { document.title = `${name} | Vedicplatforms`; }, [app]);
   const view = views[r.view || 'home'] || views.home, M = me.data, allowed = m => LIVE && M && !(ACCESS[m] || []).concat('admin').includes(M.user.role) ? false : m === 'admin' ? ['admin'].includes(M?.user.role) : M?.tenant.modules.includes(m);
   return html`<div class="app" data-m=${app}>
-    <aside><a class="brand" href=${href('')}><${Mark} on="mono" size="26" /><span><b>${name}</b><small>${sub}</small></span></a><nav aria-label=${`${name} pages`}>${nav.map(([v, t, also]) => { const on = (r.view || 'home') === v || also === r.view; return html`<a href=${href(app, v === 'home' ? '' : v)} aria-current=${on ? 'page' : null}>${t}</a>`; })}</nav></aside>
-    <div class="main"><div class="top"><details class="menu" onClick=${e => { if (e.target.closest('a')) e.currentTarget.open = false; }}><summary><${Mark} size="18" /> Modules</summary><div>${Object.entries(MODS).filter(([m]) => allowed(m)).map(([m, [n, s]]) => html`<a href=${href(m)} aria-current=${m === app ? 'page' : null}><i style=${{ background: `var(--${m})` }}></i><b>${n}</b><small>${s}</small></a>`)}</div></details>
+    <aside><a class="brand" href=${href(app === 'admin' ? '' : app)}><${Mark} on="mono" size="26" /><span><b>${name}</b><small>${sub}</small></span></a><nav aria-label=${`${name} pages`}>${nav.map(([v, t, also]) => { const on = (r.view || 'home') === v || also === r.view; return html`<a href=${href(app, v)} aria-current=${on ? 'page' : null}>${t}</a>`; })}</nav></aside>
+    <div class="main"><div class="top"><details class="menu" onClick=${e => { if (e.target.closest('a')) e.currentTarget.open = false; }}><summary><${Mark} size="18" /> Modules</summary><div>${Object.entries(MODS).filter(([m]) => allowed(m)).map(([m, [n, s]]) => html`<a href=${href(m, 'home')} aria-current=${m === app ? 'page' : null}><i style=${{ background: `var(--${m})` }}></i><b>${n}</b><small>${s}</small></a>`)}</div></details>
       <span class="ws">${M?.tenant.name}</span><span class="bd">${M && html`Business date <b>${fmtDate(M.tenant.businessDate)}</b>`}</span>
       ${M && (LIVE ? html`<details class="menu right"><summary>${M.user.name}</summary><div><p>${M.roleName}</p><button type="button" onClick=${() => form('Change password', [{ k: 'current', t: 'Current password', type: 'password', req: 1, auto: 'current-password', wide: 1 }, { k: 'next', t: 'New password', type: 'password', req: 1, auto: 'new-password', hint: 'At least 10 characters', wide: 1 }], async v => { try { await auth.password(v.current, v.next); toast('Password changed'); return true; } catch (e) { toast(e.message, true); } })}>Change password</button><button type="button" onClick=${auth.logout}>Sign out</button></div></details>`
-      : html`<label class="who"><span>Working as</span><select id="who" value=${M.user.id} onChange=${e => { local.set('user', e.target.value); bus.v++; ping(); toast(`You are now ${e.target.selectedOptions[0].text}`); }}>${M.users.map(u => html`<option value=${u.id}>${u.name}, ${ROLE[u.role]}</option>`)}</select></label>`)}</div>
+      : html`<label class="who"><span>Working as</span><select id="who" value=${M.user.id} onChange=${e => { setUser(e.target.value); bus.v++; ping(); toast(`You are now ${e.target.selectedOptions[0].text}`); }}>${M.users.map(u => html`<option value=${u.id}>${u.name}, ${ROLE[u.role]}</option>`)}</select></label><${Btn} kind="quiet small" on=${() => { signOut(app); location.hash = href(app, 'login').split('#')[1]; }}>Sign out<//>`)}</div>
     ${!LIVE && html`<p class="demo">Sample data in a private sandbox. Your changes stay in this browser. <button type="button" onClick=${() => ask('Reset the sandbox?', 'This removes every change you made and restores the original sample data.', 'Reset sandbox', resetSandbox, true)}>Reset</button></p>`}
     <main>${me.error ? html`<p class="empty">${me.error}</p>` : !M ? html`<${Loading} q=${me} />` : !allowed(app) ? html`<${Head} title=${`${name} is not available to you`} sub="It is either switched off for this workspace or not part of your role." />` : html`<${view} key=${r.view + r.id} id=${r.id} me=${M} />`}</main></div>
     <${Dialog} />${b.toast && html`<div class="toast ${b.toast.bad ? 'bad' : ''}" role=${b.toast.bad ? 'alert' : 'status'}>${b.toast.text}<button type="button" aria-label="Dismiss" onClick=${() => { bus.toast = null; ping(); }}>×</button></div>`}</div>`;

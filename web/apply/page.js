@@ -1,1 +1,1 @@
-import start from '../app/apply.js'; start();
+import start from '../app/apply.js'; document.getElementById('root').replaceChildren(); start();

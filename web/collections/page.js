@@ -1,1 +1,1 @@
-import start from '../app/collections.js'; start();
+import start from '../app/collections.js'; document.getElementById('root').replaceChildren(); start();

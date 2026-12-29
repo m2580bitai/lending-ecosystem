@@ -10,6 +10,16 @@ export const href = (app, view = '', id = '') => { const tail = [view, id].filte
 export function route() { let s = decodeURIComponent(location.hash.slice(1)), app = null; if (SINGLE) { [app] = s.split('-'); app = APPS.includes(app) ? app : null; s = app ? s.slice(app.length + 1) : ''; } const k = s.indexOf('-'); return { app, view: k < 0 ? s : s.slice(0, k), id: k < 0 ? '' : s.slice(k + 1) }; }
 export const local = { get: k => { try { return localStorage.getItem('vp-' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('vp-' + k, v); } catch { /* storage is optional */ } } };
 
+// ---- sandbox sign-in: one per module, so each behaves as its own product ----
+export const DEMO_LOGIN = { id: '1234', password: '1234' };
+let current = null; const memory = {}; export const setApp = a => { current = a; };
+const isIn = {}; export const signedIn = app => LIVE || isIn[app] === true || (isIn[app] !== false && local.get(`in-${app}`) === '1');
+export const signIn = (app, id, password) => { const ok = id === DEMO_LOGIN.id && password === DEMO_LOGIN.password; if (ok) { isIn[app] = true; local.set(`in-${app}`, '1'); } return ok; };
+export const signOut = app => { isIn[app] = false; local.set(`in-${app}`, '0'); };
+/** The sample person you are working as, remembered separately for each module. */
+export const setUser = id => { memory[current] = id; local.set(`user-${current}`, id); };
+const userId = () => memory[current] || local.get(`user-${current}`);
+
 // ---- live ----
 async function post(path, body) {
   let r; try { r = await fetch(root + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error('No connection to the server. Check your network and try again.'); }
@@ -25,7 +35,7 @@ async function sandbox() {
   // Your changes are kept in this browser only and are laid over the sample data on the next visit.
   const store = new MemoryStore(rows, ch => { saved = saved.then(() => idb(db, 'readwrite', s => { for (const r of ch) s.put(r, `${r.tenant}|${r.mod}|${r.coll}|${r.id}`); })).catch(() => {}); });
   try { store.load(await idb(db, 'readonly', s => s.getAll()) || []); } catch { /* private windows may refuse storage */ }
-  const engine = new Engine(store), users = await store.api.list('demo', 'platform', 'users'), who = () => users.find(u => u.id === local.get('user')) || users[0];
+  const engine = new Engine(store), users = await store.api.list('demo', 'platform', 'users'), who = () => users.find(u => u.id === userId()) || users[0];
   return { call: async (a, i, pub) => { const u = pub ? { id: 'public', name: 'Website', role: 'public' } : who(), out = await engine.call({ tenantId: 'demo', userId: u.id, name: u.name, role: u.role }, a, i); await saved; return out; }, reset: () => new Promise(ok => { const q = indexedDB.deleteDatabase(db); q.onsuccess = q.onerror = q.onblocked = ok; }) };
 }
 const getBox = () => box ||= sandbox().catch(e => { box = null; throw e; });

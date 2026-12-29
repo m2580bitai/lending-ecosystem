@@ -1,1 +1,1 @@
-import start from '../app/admin.js'; start();
+import start from '../app/admin.js'; document.getElementById('root').replaceChildren(); start();

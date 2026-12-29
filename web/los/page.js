@@ -1,1 +1,1 @@
-import start from '../app/los.js'; start();
+import start from '../app/los.js'; document.getElementById('root').replaceChildren(); start();
