@@ -1,0 +1,22 @@
+# APP_DB_PASSWORD=... POSTGRES_PASSWORD=... docker compose up -d
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+    volumes: ["db:/var/lib/postgresql/data", "./deploy/create-role.sh:/docker-entrypoint-initdb.d/create-role.sh:ro"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d vedic"], interval: 5s, retries: 20 }
+  app:
+    build: .
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://vedic_app:${APP_DB_PASSWORD}@db:5432/vedic
+      # Browsers drop the sign-in cookie on plain http in production mode. Serve over https, or set development to try it locally.
+      NODE_ENV: ${NODE_ENV:-production}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      BOOKING_WEBHOOK_URL: ${BOOKING_WEBHOOK_URL:-}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+    ports: ["8080:8080"]
+    volumes: ["files:/app/data/files"]
+volumes: { db: {}, files: {} }
