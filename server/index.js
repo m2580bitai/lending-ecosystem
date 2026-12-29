@@ -9,8 +9,9 @@ import { Engine } from '../core/engine.js';
 import { AppError, istNow } from '../core/util.js';
 import { PgStore } from './pg-store.js';
 import { hooks, hashPassword, verifyPassword, newToken, tokenHash } from './auth.js';
+import { ensureOperator, OPERATOR } from './bootstrap.js';
 
-const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url))), FILES = resolve(process.env.FILES_DIR || join(ROOT, 'data/files')), PROD = process.env.NODE_ENV === 'production', OPERATOR = process.env.OPERATOR_WORKSPACE || 'vedicplatforms', PARTNER_SITES = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url))), FILES = process.env.FILES_DIR && resolve(process.env.FILES_DIR), PROD = process.env.NODE_ENV === 'production', IP_HEADER = process.env.CLIENT_IP_HEADER?.toLowerCase(), PARTNER_SITES = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png' };
 const HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'", ...(PROD && { 'Strict-Transport-Security': 'max-age=31536000' }) };
 const STATUS = { invalid: 400, forbidden: 403, not_found: 404, unauthorised: 401, busy: 429 };
@@ -19,7 +20,7 @@ const deny = (msg, code) => { throw new AppError(msg, code); };
 export function createApp({ store, engine }) {
   const hits = new Map(); // Per-process limiter. Put a shared one in front if you run several instances.
   const limit = (key, max, minutes) => { const now = Date.now(), h = (hits.get(key) || []).filter(t => t > now - minutes * 6e4); if (h.length >= max) deny('Too many attempts. Please try again later.', 'busy'); h.push(now); hits.set(key, h); if (hits.size > 50000) hits.clear(); };
-  const ip = req => process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for']?.split(',').at(-1).trim() || req.socket.remoteAddress;
+  const ip = req => IP_HEADER && req.headers[IP_HEADER] || process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for']?.split(',').at(-1).trim() || req.socket.remoteAddress;
   const cookie = (token, age) => `vp_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${PROD ? '; Secure' : ''}`;
   const send = (res, status, body, extra) => { res.writeHead(status, { ...HEADERS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extra }); res.end(JSON.stringify(body ?? null)); };
   const raw = (req, max) => new Promise((ok, no) => { const parts = []; let n = 0; req.on('data', d => { n += d.length; if (n > max) { no(new AppError('That is too large')); req.destroy(); } else parts.push(d); }); req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no); });
@@ -59,13 +60,15 @@ export function createApp({ store, engine }) {
     'POST /api/files': async (req, _res, url) => {
       const s = await need(req); if (s.mustChange) deny('Set your own password first', 'forbidden'); const appId = url.searchParams.get('app'), doc = url.searchParams.get('doc'), name = (url.searchParams.get('name') || 'document').replace(/[^\w .()-]/g, '_').slice(0, 100); await engine.call(s, 'los.application', { id: appId });
       const body = await raw(req, 10e6), sig = body.subarray(0, 4).toString('hex'), mime = sig === '25504446' ? 'application/pdf' : sig.startsWith('ffd8ff') ? 'image/jpeg' : sig === '89504e47' ? 'image/png' : deny('Upload a PDF, JPEG or PNG'), id = randomUUID();
-      await mkdir(FILES, { recursive: true }); await writeFile(join(FILES, id), body, { mode: 0o600 }); await store.pool.query('INSERT INTO platform.files (id, tenant, app_id, name, mime, size, uploaded_by) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, s.tenantId, appId, name, mime, body.length, s.userId]);
+      if (FILES) { await mkdir(FILES, { recursive: true }); await writeFile(join(FILES, id), body, { mode: 0o600 }); } await store.pool.query('INSERT INTO platform.files (id, tenant, app_id, name, mime, size, uploaded_by) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, s.tenantId, appId, name, mime, body.length, s.userId]);
+      if (!FILES) await store.pool.query('INSERT INTO platform.file_data (id, body) VALUES ($1, $2)', [id, body]);
       return engine.call(s, 'los.uploadDoc', { id: appId, doc, file: name, size: body.length, fileId: id });
     },
   };
   async function file(req, res, id) {
     const s = await need(req), f = (await store.pool.query('SELECT * FROM platform.files WHERE id=$1 AND tenant=$2', [id, s.tenantId])).rows[0] || deny('File not found', 'not_found'); await engine.call(s, 'los.application', { id: f.app_id });
-    res.writeHead(200, { ...HEADERS, 'Content-Type': f.mime, 'Content-Length': f.size, 'Cache-Control': 'private, no-store', 'Content-Disposition': `attachment; filename="${f.name}"` }); createReadStream(join(FILES, f.id)).on('error', () => res.destroy()).pipe(res);
+    const body = FILES ? null : (await store.pool.query('SELECT body FROM platform.file_data WHERE id=$1', [f.id])).rows[0]?.body || deny('File not found', 'not_found');
+    res.writeHead(200, { ...HEADERS, 'Content-Type': f.mime, 'Content-Length': f.size, 'Cache-Control': 'private, no-store', 'Content-Disposition': `attachment; filename="${f.name}"` }); if (body) return res.end(body); createReadStream(join(FILES, f.id)).on('error', () => res.destroy()).pipe(res);
   }
   async function page(req, res, path) {
     if (path.endsWith('/')) path += 'index.html'; else if (!extname(path)) { res.writeHead(302, { Location: path + '/' }); return res.end(); }
@@ -101,7 +104,7 @@ export async function housekeeping(store, engine) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!process.env.DATABASE_URL) { console.error('Set DATABASE_URL, for example postgres://vedic_app:secret@localhost:5432/vedic'); process.exit(1); }
-  const store = new PgStore(process.env.DATABASE_URL), engine = new Engine(store, { hooks }); await store.migrate();
+  const store = new PgStore(process.env.DATABASE_URL), engine = new Engine(store, { hooks }); await store.migrate(); await ensureOperator(store);
   const server = createApp({ store, engine }), port = +process.env.PORT || 8080; server.listen(port, () => console.log(`Vedicplatforms is running on http://localhost:${port}`));
   let busy = false; const tick = async () => { if (busy) return; busy = true; try { await housekeeping(store, engine); } catch (e) { console.error('Housekeeping:', e.message); } busy = false; }; tick(); setInterval(tick, 10 * 6e4);
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { server.close(() => store.pool.end().then(() => process.exit(0))); setTimeout(() => process.exit(0), 5000).unref(); });

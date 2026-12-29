@@ -1,0 +1,31 @@
+# Render Blueprint: the server and its database. Free plans are for trials; see README.
+databases:
+  - name: vedicplatforms-db
+    plan: free
+    region: singapore
+    databaseName: vedic
+    user: vedic_app
+    postgresMajorVersion: "16"
+    ipAllowList: [] # reachable only from the server, never from the internet
+services:
+  - type: web
+    name: vedicplatforms
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev && node scripts/build-seed.js
+    startCommand: node server/index.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: { name: vedicplatforms-db, property: connectionString }
+      # Render asks for these two when you deploy. You choose a new password at first sign-in.
+      - key: OPERATOR_EMAIL
+        sync: false
+      - key: OPERATOR_PASSWORD
+        sync: false
+      - { key: NODE_VERSION, value: "22" }
+      - { key: NODE_ENV, value: production }
+      - { key: TRUST_PROXY, value: "1" }
+      - { key: CLIENT_IP_HEADER, value: cf-connecting-ip }
+      - { key: ALLOWED_ORIGINS, value: "https://m2580bitai.github.io" }

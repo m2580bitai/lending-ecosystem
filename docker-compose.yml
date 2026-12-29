@@ -16,6 +16,9 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       BOOKING_WEBHOOK_URL: ${BOOKING_WEBHOOK_URL:-}
+      FILES_DIR: /app/data/files
+      OPERATOR_EMAIL: ${OPERATOR_EMAIL:-}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-}
       TRUST_PROXY: ${TRUST_PROXY:-0}
     ports: ["8080:8080"]
     volumes: ["files:/app/data/files"]

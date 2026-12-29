@@ -39,6 +39,8 @@ function drawPick() { $('pick').replaceChildren(...IDS.map(m => { const on = pic
 drawPick(); $('usepick').onclick = () => IDS.forEach(m => { $(`bd-${m}`).checked = pick.has(m); });
 
 // ---- booking ----
+// A free host sleeps when idle and takes about a minute to wake, so wake it as soon as someone starts on the form.
+if (config.bookingUrl?.endsWith('/api/public/book-demo') && !document.documentElement.dataset.live) document.getElementById('demo').addEventListener('focusin', () => fetch(new URL('/healthz', config.bookingUrl), { mode: 'no-cors' }).catch(() => {}), { once: true });
 const f = $('demo'), day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); }, stored = !live && !config.bookingUrl; f.date.min = day(1); f.date.max = day(60);
 if (stored) { $('bd-note').hidden = false; $('bd-note').textContent = 'Preview site: requests are saved in this browser only and do not reach a sales team yet.'; }
 const RULE = { name: v => v || 'Enter your name', company: v => v || 'Enter your company', email: v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) || 'Enter a valid email address', phone: v => /^[5-9]\d{9}$/.test(v) || 'Enter a 10-digit mobile number', date: v => (v >= f.date.min && v <= f.date.max) || 'Choose a date from tomorrow, within 60 days' };

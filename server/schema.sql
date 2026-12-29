@@ -35,3 +35,5 @@ CREATE TABLE IF NOT EXISTS platform.sessions (
 CREATE TABLE IF NOT EXISTS platform.files (
   id text PRIMARY KEY, tenant text NOT NULL, app_id text NOT NULL, name text NOT NULL, mime text NOT NULL, size int NOT NULL,
   uploaded_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+-- Used when FILES_DIR is not set, for hosts without a permanent disk.
+CREATE TABLE IF NOT EXISTS platform.file_data (id text PRIMARY KEY REFERENCES platform.files(id) ON DELETE CASCADE, body bytea NOT NULL);

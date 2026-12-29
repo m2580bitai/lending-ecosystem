@@ -26,7 +26,13 @@ Host `dist/site` anywhere. The workflow in `.github/workflows/site.yml` tests an
 
 Demo requests made on a static site stay in the visitor's browser until you set `bookingUrl` in `web/config.js`.
 
-**Live server (Postgres, sign-in, many lenders).** Needs Node 22 and Postgres 14 or later.
+**Live server (Postgres, sign-in, many lenders).** The quickest way is Render, using `render.yaml`:
+
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/m2580bitai/lending-ecosystem)
+
+It asks for your email and a starting password, then builds the server and its database. The free plans suit trials only: the server sleeps when idle, and Render deletes a free database after about 30 days unless you upgrade it. Free databases have no backups. Move both to paid plans before entering real borrower data.
+
+To run it yourself you need Node 22 and Postgres 14 or later.
 
 ```bash
 export DATABASE_URL=postgres://vedic_app:password@localhost:5432/vedic
@@ -35,7 +41,7 @@ npm run tenant -- "Vedicplatforms" "Your Name" you@example.com --operator
 npm start
 ```
 
-The second-last command prints a temporary password. Sign in at `/login/`, then open Admin to see demo requests and create a workspace for each lender. `npm run seed -- <password>` adds a sample workspace. `docker-compose.yml` runs the app with its database. All settings are listed in `.env.example`.
+The `npm run tenant` command prints a temporary password. Sign in at `/login/`, then open Admin to see demo requests and create a workspace for each lender. `npm run seed -- <password>` adds a sample workspace. `docker-compose.yml` runs the app with its database. All settings are listed in `.env.example`.
 
 ## How modules hand over
 
